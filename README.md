@@ -1,18 +1,45 @@
 
-About the Morpheus Approach
+Evolutionary Graph AI for CPU
 
-Morpheus is a framework for building AI systems grounded in Fritz Zwicky’s morphological analysis, combined with an advanced methodology for intelligent input, search, and output.
-Rather than relying solely on statistical next-token prediction, Morpheus structures the problem space into multi-dimensional matrices. It uses these matrices to perform deterministic, constraint-aware, and systematic reasoning.
+A sparse, event-driven cognitive architecture designed to run efficiently on standard CPUs without dense matrix multiplications or GPUs.
 
-Core Pillars of the Methodology
+Core Thesis
 
-• Morphological Analysis as the Reasoning Core. The framework decomposes complex problems into independent parameters (dimensions) and their possible values. This allows the system to map the entire solution space, eliminate incompatible combinations, and uncover non-obvious connections.
-• Intelligent Input. Incoming data is not just passed as raw, unstructured text. The system parses the input, extracts key entities, and maps them directly onto specific coordinates within the morphological matrix.
-• Advanced Search. Navigation across the solution space is driven by explicit constraints and relational rules. Instead of blind brute-force exploration, Morpheus uses heuristics and morphological filters to prune dead ends and find optimal paths.
-• Structured & Intelligent Output. Final responses are synthesized strictly from validated matrix combinations. This significantly reduces hallucinations and ensures the generated output aligns with defined domain logic.
+Modern dense Transformers suffer from \(O(N^2)\) attention complexity, full-network activation, and symbol grounding failures. Intelligence emerges not from parameter count, but from sparse topology, predictive coding, and algorithmic compression.
 
-Key Advantages
+Dimension	Dense LLMs (GPU)	Evolutionary Graph AI (CPU)
+World Model	Dense floating-point vectors	Dynamic sparse event/relation graph
+Input Interface	Modality-specific tokenizers	Unified event-graph protocol (Thalamus analog)
+Initial State	Random weights (tabula rasa)	Immutable "DNA Graph" (priors & instincts)
+Compute	Full forward pass through all layers	Conditional routing to categorical solvers (<5% active)
+Safety	External text filters on a black box	Transparent topology, Read-Only core, hard recursion TTL
 
-• Predictability and Control. Developers can directly govern the system's behavior by modifying matrix parameters or locking specific combinations.
-• Systematic Creativity. Zwicky’s method enables the AI to discover novel solutions at the intersection of parameters that rarely appear in standard training datasets.
-• Explainability. Every output can be traced back to the exact combination of parameters and constraints that produced it.
+
+Architecture & Principles
+
+
+1. Three-Layer Pipeline
+
+1. Sensory Parser (Thalamus): Normalizes multimodal inputs (vision, audio, touch, text) into discrete graph events (channel, delta, timestamp). Only prediction errors (deltas) propagate forward.
+2. Topological Dispatcher: Matches incoming subgraph patterns and routes activation to specialized modules.
+3. Categorical Solvers: Lightweight, domain-specific algorithms (kinematics, spatial navigation, logic, lexical labels). Only the required solver wakes up per tick.
+
+2. Developmental Ontogeny (Symbol Grounding)
+
+To prevent symbols from detaching from reality, capabilities must assemble in biological order:
+1. Instincts (DNA Layer): Read-only baseline graph for homeostasis, energy seeking, prediction-error minimization, and stop-signals.
+2. Sensorimotor Graph: Interaction with a physical environment ("Worm World") to form causal nodes (obstacle, gradient, inertia).
+3. Speech / Labels: Binding discrete tokens/signals to existing physical subgraphs (few-shot grounding).
+4. Reading (2nd-Order Compression): Ingesting abstract rules, math, and algorithms from text onto a grounded world model.
+
+3. Algorithmic Compression
+
+• Subgraph Folding: Frequently co-activated event chains collapse into single higher-order concept nodes (\(O(1)\) pointer hop instead of deep traversal).
+• Small-World Topology: Dense local clusters inside categorical solvers connected by sparse long-range highways.
+
+4. Digital Evolution & Safeguards
+
+• Baldwin Effect: Successful connections discovered via lifetime plasticity (learned_edges) crystallize into the baseline dna_edges across generations.
+• Curriculum Evolution: Environment complexity scales automatically once a population reaches an optimum.
+• Metabolic Node Tax: Every node/edge drains a fixed energy quantum per tick, naturally pruning bloat.
+• Hard Recursion Ceiling (TTL): Every activation pulse has a strict Time-To-Live counter to prevent infinite loops.
