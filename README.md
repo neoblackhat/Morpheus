@@ -1,45 +1,37 @@
+Morpheus: CPU-Cache Native Evolutionary AI
 
-Evolutionary Graph AI for CPU
+Morpheus is an experimental AI architecture built on biological evolution principles and strict hardware frugality. Instead of relying on brute-force dense matrix multiplications on GPUs, it uses sparse, dynamic graphs designed to fit and execute entirely within CPU cache memory (L1 / L2 / L3).
 
-A sparse, event-driven cognitive architecture designed to run efficiently on standard CPUs without dense matrix multiplications or GPUs.
+1. Core Philosophy
 
-Core Thesis
+• Anti-Wastefulness & Locality: The primary bottleneck in modern AI is moving data between RAM and compute units (the von Neumann bottleneck). Keeping an agent's topology and active state strictly inside CPU caches brings computation close to Near-Memory Computing.
+• Bottom-Up Evolution (Subsumption Architecture): Intelligence is not engineered as a monolith; it is grown incrementally—from hardcoded reflex arcs (sensor -> action) to higher-level planning and abstract layers.
+• Metabolic Cost of Complexity: Every graph node and compressed concept consumes "energy" on every tick. Only topologies that maximize adaptability with minimal structural overhead survive.
+• Experience Compression (Myelination): Frequently repeated activation chains are collapsed into single macro-nodes (ConceptNode), freeing up computational budget and accelerating reaction times.
 
-Modern dense Transformers suffer from \(O(N^2)\) attention complexity, full-network activation, and symbol grounding failures. Intelligence emerges not from parameter count, but from sparse topology, predictive coding, and algorithmic compression.
+2. Current Prototype Architecture (Python)
 
-Dimension	Dense LLMs (GPU)	Evolutionary Graph AI (CPU)
-World Model	Dense floating-point vectors	Dynamic sparse event/relation graph
-Input Interface	Modality-specific tokenizers	Unified event-graph protocol (Thalamus analog)
-Initial State	Random weights (tabula rasa)	Immutable "DNA Graph" (priors & instincts)
-Compute	Full forward pass through all layers	Conditional routing to categorical solvers (<5% active)
-Safety	External text filters on a black box	Transparent topology, Read-Only core, hard recursion TTL
+The current codebase serves as a minimal sandbox for validating topology evolution, lifetime plasticity, and graph compression inside a compositional environment:
+• CompositionalWorld (env_composition.py): A 2D grid world governed by physical invariants (energy bounds, walls, key, door, pushable blocks, and goal gradient).
+• Genome & Species (genome.py): NEAT-style graph evolution supporting weight mutations, edge splitting, node addition/removal, and speciation via structural compatibility.
+• GraphAgent (agent.py): The execution core. Propagates signals across active nodes within a depth limit (max_ttl) and applies local Hebbian plasticity driven by environmental rewards.
+• Compressor (compression.py): Detects recurring patterns in activation histories and packs them into ConceptNode shortcuts (with support for unpacking when usage drops).
+• MetaCurriculum (curriculum.py): Progressively expands the sensorimotor loop (instincts → sensorimotor → key_door → full) whenever fitness plateaus.
 
+3. Known Prototype Limitations (TODO Before Porting)
 
-Architecture & Principles
+1. Wire Compressor to Agent Execution: Pass GraphAgent._history into Compressor.compress() and integrate ConceptNode directly into _propagate() so compressed concepts act as fast execution shortcuts.
+2. Threshold Sensory Activation & Inhibition: Filter active sensors by signal threshold rather than dictionary key presence, and support inhibitory (negative) edge weights.
+3. Strict Curriculum Stage Isolation: Restrict active sensors and motor outputs in sense() and _decode() to match the current MetaCurriculum stage.
+4. Hidden-Layer Plasticity: Extend lifetime weight updates beyond direct (sensor -> action) edges to cover full active propagation chains.
 
+4. Target Architecture: Porting to Rust (L1/L2 Cache Residency)
 
-1. Three-Layer Pipeline
+Once the behavioral dynamics are validated in Python, the core will be rewritten in Rust using Data-Oriented Design (zero pointers, zero string lookups, and zero heap allocations during simulation):
+• Dense Indexing: Replace string identifiers with contiguous u16 node IDs covering sensors, motor outputs, hidden nodes, and concepts.
+• Flat CSR (Compressed Sparse Row) Graphs: Store topology in cache-line-aligned (64-byte) flat arrays (offsets, dst_nodes, weights: i8). An entire agent graph fits within a few hundred bytes of L1 cache.
+• Bitwise Signal Propagation: Represent active node states as bitmasks (u128 / SIMD), reducing signal propagation to integer arithmetic and bitwise instructions.
 
-1. Sensory Parser (Thalamus): Normalizes multimodal inputs (vision, audio, touch, text) into discrete graph events (channel, delta, timestamp). Only prediction errors (deltas) propagate forward.
-2. Topological Dispatcher: Matches incoming subgraph patterns and routes activation to specialized modules.
-3. Categorical Solvers: Lightweight, domain-specific algorithms (kinematics, spatial navigation, logic, lexical labels). Only the required solver wakes up per tick.
+License
 
-2. Developmental Ontogeny (Symbol Grounding)
-
-To prevent symbols from detaching from reality, capabilities must assemble in biological order:
-1. Instincts (DNA Layer): Read-only baseline graph for homeostasis, energy seeking, prediction-error minimization, and stop-signals.
-2. Sensorimotor Graph: Interaction with a physical environment ("Worm World") to form causal nodes (obstacle, gradient, inertia).
-3. Speech / Labels: Binding discrete tokens/signals to existing physical subgraphs (few-shot grounding).
-4. Reading (2nd-Order Compression): Ingesting abstract rules, math, and algorithms from text onto a grounded world model.
-
-3. Algorithmic Compression
-
-• Subgraph Folding: Frequently co-activated event chains collapse into single higher-order concept nodes (\(O(1)\) pointer hop instead of deep traversal).
-• Small-World Topology: Dense local clusters inside categorical solvers connected by sparse long-range highways.
-
-4. Digital Evolution & Safeguards
-
-• Baldwin Effect: Successful connections discovered via lifetime plasticity (learned_edges) crystallize into the baseline dna_edges across generations.
-• Curriculum Evolution: Environment complexity scales automatically once a population reaches an optimum.
-• Metabolic Node Tax: Every node/edge drains a fixed energy quantum per tick, naturally pruning bloat.
-• Hard Recursion Ceiling (TTL): Every activation pulse has a strict Time-To-Live counter to prevent infinite loops.
+Licensed under the GNU General Public License v3.0 (GPL-3.0).
