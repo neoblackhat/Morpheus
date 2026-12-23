@@ -25,7 +25,7 @@ The current codebase serves as a minimal sandbox for validating topology evoluti
 3. Strict Curriculum Stage Isolation: Restrict active sensors and motor outputs in sense() and _decode() to match the current MetaCurriculum stage.
 4. Hidden-Layer Plasticity: Extend lifetime weight updates beyond direct (sensor -> action) edges to cover full active propagation chains.
 
-4. Target Architecture: Porting to Rust (L1/L2 Cache Residency)
+4. Target Architecture: Porting to C/Zig (L1/L2 Cache Residency)
 
 Once the behavioral dynamics are validated in Python, the core will be rewritten in C/Zig using Data-Oriented Design (zero pointers, zero string lookups, and zero heap allocations during simulation):
 • Dense Indexing: Replace string identifiers with contiguous u16 node IDs covering sensors, motor outputs, hidden nodes, and concepts.
