@@ -32,6 +32,17 @@ Once the behavioral dynamics are validated in Python, the core will be rewritten
 • Flat CSR (Compressed Sparse Row) Graphs: Store topology in cache-line-aligned (64-byte) flat arrays (offsets, dst_nodes, weights: i8). An entire agent graph fits within a few hundred bytes of L1 cache.
 • Bitwise Signal Propagation: Represent active node states as bitmasks (u128 / SIMD), reducing signal propagation to integer arithmetic and bitwise instructions.
 
+• Sources \
+https://arxiv.org/abs/2003.03384 \
+https://github.com/google-research/google-research/tree/master/automl_zero \
+https://tomray.me/tierra/ \
+https://en.wikipedia.org/wiki/Tierra_(computer_simulation) \
+https://avida-ed.msu.edu/app/AvidaED.html \
+https://ofria.com/ \
+https://arxiv.org/abs/cs/0309048 \
+https://en.wikipedia.org/wiki/Baldwin_effect \
+
+
 License
 
 Licensed under the GNU General Public License v3.0 (GPL-3.0).
