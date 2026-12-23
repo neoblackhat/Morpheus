@@ -27,7 +27,7 @@ The current codebase serves as a minimal sandbox for validating topology evoluti
 
 4. Target Architecture: Porting to Rust (L1/L2 Cache Residency)
 
-Once the behavioral dynamics are validated in Python, the core will be rewritten in Rust using Data-Oriented Design (zero pointers, zero string lookups, and zero heap allocations during simulation):
+Once the behavioral dynamics are validated in Python, the core will be rewritten in C/Zig using Data-Oriented Design (zero pointers, zero string lookups, and zero heap allocations during simulation):
 • Dense Indexing: Replace string identifiers with contiguous u16 node IDs covering sensors, motor outputs, hidden nodes, and concepts.
 • Flat CSR (Compressed Sparse Row) Graphs: Store topology in cache-line-aligned (64-byte) flat arrays (offsets, dst_nodes, weights: i8). An entire agent graph fits within a few hundred bytes of L1 cache.
 • Bitwise Signal Propagation: Represent active node states as bitmasks (u128 / SIMD), reducing signal propagation to integer arithmetic and bitwise instructions.
