@@ -1,5 +1,7 @@
 Morpheus: CPU-Cache Native Evolutionary AI
 
+![concept](images/concept.png)
+
 Morpheus is an experimental AI architecture built on biological evolution principles and strict hardware frugality. Instead of relying on brute-force dense matrix multiplications on GPUs, it uses sparse, dynamic graphs designed to fit and execute entirely within CPU cache memory (L1 / L2 / L3).
 
 1. Core Philosophy
