@@ -25,7 +25,17 @@ class Genome:
         self.nodes = set(nodes) if nodes else set()
         self.fitness = 0.0
 
+    def __deepcopy__(self, memo):
+        new_g = Genome(edges=dict(self.edges), nodes=set(self.nodes), seed=self.rng.randint(0, 10 ** 6))
+        new_g.fitness = self.fitness
+        new_g._parent_ptr = getattr(self, "_agent_ptr", None)
+        new_g._parent_agent = getattr(self, "_agent_ref", None)
+        return new_g
+
     def mutate(self, innovation_tracker):
+        if getattr(self, "_agent_ptr", None) is not None:
+            self._parent_ptr = self._agent_ptr
+            self._parent_agent = self._agent_ref
         r = self.rng.random()
         if r < 0.35:
             self._mutate_weight()
@@ -105,8 +115,17 @@ class Genome:
             for iid, w in other.edges.items():
                 if iid not in self.edges:
                     child_edges[iid] = w
-        return Genome(edges=child_edges, nodes=self.nodes | other.nodes,
-                      seed=rng.randint(0, 10**6))
+
+        child = Genome(
+            edges=child_edges,
+            nodes=self.nodes | other.nodes,
+            seed=rng.randint(0, 10**6),
+        )
+        best_parent = self if self.fitness >= other.fitness else other
+        child._parent_ptr = getattr(best_parent, "_agent_ptr", None)
+        child._parent_agent = best_parent
+        return child
+
 
 
 def compatibility(g1, g2, c1=1.0, c3=0.4):
