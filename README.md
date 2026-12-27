@@ -71,9 +71,6 @@ python read_with_sleep.py
 
 # 4. Real-time Linux journalctl anomaly sentinel
 python linux_sentinel.py
-
-# 5. Start the FastAPI knowledge ingestion & generation server
-uvicorn api_server:app --reload
 ```
 
 ---
