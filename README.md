@@ -38,7 +38,7 @@ The cognitive engine is implemented in pure C (`engine.c`) with zero external de
 * **`1_evolve_species.py` & `2_run_organism.py`** — Two-stage evolutionary pipeline demonstrating cross-CPU knowledge transfer via `species.dna` (Baldwin effect).
 * **`read_with_sleep.py`** — Sequential multi-domain text learning with offline memory consolidation (`brain.sleep()`) and anti-forgetting validation.
 * **`linux_sentinel.py`** — Real-time, unsupervised Linux system log (`journalctl -f`) anomaly detector powered by predictive surprise.
-* **`api_server.py`** — FastAPI service for streaming code and text batches (`/ingest`, `/generate`, `/save`).
+* **`api_server.py`** — FastAPI service for streaming code and text batches (`/ingest`, `/generate`, `/save`)(not realized).
 * **`inspect_mrph.py`** — Binary inspector for `.mrph` brain snapshots.
 
 ---
