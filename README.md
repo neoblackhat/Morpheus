@@ -2,49 +2,101 @@ Morpheus: CPU-Cache Native Evolutionary AI
 
 ![concept](images/concept.png)
 
-Morpheus is an experimental AI architecture built on biological evolution principles and strict hardware frugality. Instead of relying on brute-force dense matrix multiplications on GPUs, it uses sparse, dynamic graphs designed to fit and execute entirely within CPU cache memory (L1 / L2 / L3).
+# Morpheus
 
-1. Core Philosophy
+**Morpheus** is an experimental, cache-resident cognitive architecture built on biological evolution, Sparse Distributed Representations (SDR), and strict hardware frugality. Instead of relying on dense floating-point matrix multiplications on GPUs, it executes integer and bitwise operations designed to live inside CPU cache memory (`L1` / `L2` / `L3`).
 
-• Anti-Wastefulness & Locality: The primary bottleneck in modern AI is moving data between RAM and compute units (the von Neumann bottleneck). Keeping an agent's topology and active state strictly inside CPU caches brings computation close to Near-Memory Computing.
-• Bottom-Up Evolution (Subsumption Architecture): Intelligence is not engineered as a monolith; it is grown incrementally—from hardcoded reflex arcs (sensor -> action) to higher-level planning and abstract layers.
-• Metabolic Cost of Complexity: Every graph node and compressed concept consumes "energy" on every tick. Only topologies that maximize adaptability with minimal structural overhead survive.
-• Experience Compression (Myelination): Frequently repeated activation chains are collapsed into single macro-nodes (ConceptNode), freeing up computational budget and accelerating reaction times.
+---
 
-2. Current Prototype Architecture (Python)
+## 1. Core Philosophy
 
-The current codebase serves as a minimal sandbox for validating topology evolution, lifetime plasticity, and graph compression inside a compositional environment:
-• CompositionalWorld (env_composition.py): A 2D grid world governed by physical invariants (energy bounds, walls, key, door, pushable blocks, and goal gradient).
-• Genome & Species (genome.py): NEAT-style graph evolution supporting weight mutations, edge splitting, node addition/removal, and speciation via structural compatibility.
-• GraphAgent (agent.py): The execution core. Propagates signals across active nodes within a depth limit (max_ttl) and applies local Hebbian plasticity driven by environmental rewards.
-• Compressor (compression.py): Detects recurring patterns in activation histories and packs them into ConceptNode shortcuts (with support for unpacking when usage drops).
-• MetaCurriculum (curriculum.py): Progressively expands the sensorimotor loop (instincts → sensorimotor → key_door → full) whenever fitness plateaus.
+* **Anti-Wastefulness & Cache Locality:** The primary bottleneck in modern AI is moving data between RAM and compute units (the von Neumann bottleneck). Keeping active instincts (`L1`), associative contexts (`L2`), and myelinated reflexes inside CPU caches brings computation close to Near-Memory Computing.
+* **Dual-Process Cognition (System 1 & System 2):**
+  * **System 1 (`L1` + `L2` + `Myelin`):** Sub-microsecond reflexive responses, Winner-Takes-All associative recall, and automated action chains.
+  * **System 2 (`RAM` Hippocampus + `Surprise`):** Triggered only when predictive accuracy drops or novelty is detected; searches episodic memory and inhibits previously painful actions.
+* **Offline Sleep & Anti-Forgetting (`core_sleep`):** During idle cycles, the engine merges redundant hippocampal episodes, consolidates invariants into `L1`/`L2`, applies synaptic locking (`l1_lock`) to prevent catastrophic forgetting of previously learned domains, and clears temporary RAM to maintain a fixed ~1.5 MB memory footprint.
+* **Phylogeny vs. Ontogeny (`.dna` & `.mrph`):** Supports multi-core evolutionary search via OpenMP (`population_evolve`) and exports compressed innate instincts into portable `.dna` genomes to spawn pre-adapted organisms on any target CPU.
 
-3. Known Prototype Limitations (TODO Before Porting)
+---
 
-1. Wire Compressor to Agent Execution: Pass GraphAgent._history into Compressor.compress() and integrate ConceptNode directly into _propagate() so compressed concepts act as fast execution shortcuts.
-2. Threshold Sensory Activation & Inhibition: Filter active sensors by signal threshold rather than dictionary key presence, and support inhibitory (negative) edge weights.
-3. Strict Curriculum Stage Isolation: Restrict active sensors and motor outputs in sense() and _decode() to match the current MetaCurriculum stage.
-4. Hidden-Layer Plasticity: Extend lifetime weight updates beyond direct (sensor -> action) edges to cover full active propagation chains.
+## 2. Native C Architecture (`engine.c`)
 
-4. Target Architecture: Porting to C/Zig (L1/L2 Cache Residency)
+The cognitive engine is implemented in pure C (`engine.c`) with zero external dependencies and exposed to Python via `ctypes` (`morpheus_bridge.py`):
 
-Once the behavioral dynamics are validated in Python, the core will be rewritten in C/Zig using Data-Oriented Design (zero pointers, zero string lookups, and zero heap allocations during simulation):
-• Dense Indexing: Replace string identifiers with contiguous u16 node IDs covering sensors, motor outputs, hidden nodes, and concepts.
-• Flat CSR (Compressed Sparse Row) Graphs: Store topology in cache-line-aligned (64-byte) flat arrays (offsets, dst_nodes, weights: i8). An entire agent graph fits within a few hundred bytes of L1 cache.
-• Bitwise Signal Propagation: Represent active node states as bitmasks (u128 / SIMD), reducing signal propagation to integer arithmetic and bitwise instructions.
+* **1024-Bit Sparse Distributed Encoding (`core_encode_raw`):** Tokenized Locality-Sensitive Hashing (LSH) projects raw text, system logs, code, or sensor dictionaries into 1024-bit (`16 × uint64_t`) sparse vectors processed via hardware `POPCNT` and `CTZ` instructions.
+* **Self-Supervised Predictive World Model (`pred_weights`):** A `1024 × 1024` integer transition matrix learns temporal causality without labels, driving intrinsic curiosity, surprise interrupts, and zero-shot anomaly detection.
+* **Dynamic Myelination (`MyelinChain`):** Compresses recurring multi-step sequences (e.g., motor habits or linguistic syllables) into single-trigger shortcuts, with cooperative 1-tick interruption for urgent reflexes and boredom-driven demyelination to avoid loops.
+* **Mirror-Neuron Imitation (`core_imitate`):** Enables rapid supervised or observational learning (e.g., reading texts or code at ~20,000 chars/sec on a single CPU core) alongside reinforcement-driven exploration.
 
-• Sources \
-https://arxiv.org/abs/2003.03384 \
-https://github.com/google-research/google-research/tree/master/automl_zero \
-https://tomray.me/tierra/ \
-https://en.wikipedia.org/wiki/Tierra_(computer_simulation) \
-https://avida-ed.msu.edu/app/AvidaED.html \
-https://ofria.com/ \
-https://arxiv.org/abs/cs/0309048 \
-https://en.wikipedia.org/wiki/Baldwin_effect \
+---
 
+## 3. Repository Structure
 
-License
+* **`engine.c`** — Native C cognitive core (SDR encoder, `L1`/`L2`/`Myelin`/`RAM`, predictive model, offline sleep, OpenMP population evolution, `.mrph`/`.dna` serialization).
+* **`morpheus_bridge.py`** — Zero-overhead Python `ctypes` wrapper (`NativeBioAgent` and `NativePopulation`).
+* **`agent.py` / `evolve.py` / `env_composition.py`** — Drop-in integration with the 2D compositional grid world and physical invariant verification (`InvariantDeriver`).
+* **`1_evolve_species.py` & `2_run_organism.py`** — Two-stage evolutionary pipeline demonstrating cross-CPU knowledge transfer via `species.dna` (Baldwin effect).
+* **`read_with_sleep.py`** — Sequential multi-domain text learning with offline memory consolidation (`brain.sleep()`) and anti-forgetting validation.
+* **`linux_sentinel.py`** — Real-time, unsupervised Linux system log (`journalctl -f`) anomaly detector powered by predictive surprise.
+* **`api_server.py`** — FastAPI service for streaming code and text batches (`/ingest`, `/generate`, `/save`).
+* **`inspect_mrph.py`** — Binary inspector for `.mrph` brain snapshots.
 
-Licensed under the GNU General Public License v3.0 (GPL-3.0).
+---
+
+## 4. Quick Start
+
+### Compile the Native C Core
+
+**Linux / macOS:**
+```bash
+gcc -O3 -march=native -fopenmp -shared -fPIC engine.c -o libmorpheus.so
+```
+
+**Windows (MinGW):**
+```bash
+gcc -O3 -march=native -fopenmp -shared engine.c -o morpheus.dll
+```
+
+### Run Experiments
+
+```bash
+# 1. Evolve a species on multi-core CPU and export portable DNA
+python 1_evolve_species.py
+
+# 2. Spawn a new organism from DNA and adapt in real time
+python 2_run_organism.py
+
+# 3. Sequential reading with offline sleep & anti-forgetting test
+python read_with_sleep.py
+
+# 4. Real-time Linux journalctl anomaly sentinel
+python linux_sentinel.py
+
+# 5. Start the FastAPI knowledge ingestion & generation server
+uvicorn api_server:app --reload
+```
+
+---
+
+## 5. Benchmarks & Empirical Observations
+
+* **Throughput:** ~18,000–20,000 characters/sec during observational reading (`core_imitate`) and >50,000 ticks/sec in autonomous streaming mode on a single CPU core.
+* **Memory Footprint:** Strictly bounded (~1.5 MB total core state including 1024-bit `L1` weights, `1024×1024` predictive matrix, `2048`-slot `L2` cache, and `4096`-slot circular `RAM` hippocampus).
+* **Zero-Shot Anomaly Detection:** Adapts to normal `systemd` / `journalctl` background noise within ~80–100 log lines (>80% predictive accuracy) and flags novel kernel/system faults without hardcoded regex rules.
+
+---
+
+## Sources & Inspiration
+
+* [AutoML-Zero: Evolving Machine Learning Algorithms From Scratch](https://arxiv.org/abs/2003.03384) ([GitHub](https://github.com/google-research/google-research/tree/master/automl_zero))
+* [Tierra Artificial Life Simulation](https://tomray.me/tierra/) ([Wikipedia](https://en.wikipedia.org/wiki/Tierra_(computer_simulation)))
+* [Avida Digital Evolution Platform](https://avida-ed.msu.edu/app/AvidaED.html) ([Dr. Charles Ofria](https://ofria.com/))
+* [Gödel Machines: Self-Referential Universal Problem Solvers](https://arxiv.org/abs/cs/0309048)
+* [The Baldwin Effect](https://en.wikipedia.org/wiki/Baldwin_effect)
+
+---
+
+## License
+
+Licensed under the GNU General Public License v3.0 (`GPL-3.0`).
+
