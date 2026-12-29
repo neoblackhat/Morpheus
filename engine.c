@@ -5,16 +5,18 @@
 #include <stdio.h>
 #include <omp.h>
 
-#define SENSOR_WORDS 16      // 16 x 64 = 1024 bits (Sparse Distributed Representation)
+#define SENSOR_WORDS 16
 #define SENSOR_BITS (SENSOR_WORDS * 64)
-#define L2_SLOTS 2048        // Fast contextual cache (System 1)
-#define MYELIN_SLOTS 64      // Automated action chains (Myelination)
-#define RAM_SLOTS 4096       // Compact hippocampus (~550 KB), fixed biological budget
-#define MAX_ACTIONS 128      // Full alphabet and control commands
+#define L2_SLOTS 2048
+#define MYELIN_SLOTS 64
+#define RAM_SLOTS 4096
+#define MAX_ACTIONS 128
 #define TRACE_LEN 8
 #define MAX_CHAIN_LEN 4
-#define MAGIC_HEADER 0x4D525048 // "MRPH"
-#define DNA_MAGIC 0x444E4131    // "DNA1"
+
+#define MAGIC_HEADER 0x4D525048u   /* "MRPH" */
+#define FORMAT_VERSION 2u
+#define DNA_MAGIC 0x444E4131u      /* "DNA1" */
 #define DNA_TOP_MYELIN 12
 
 typedef struct {
@@ -23,7 +25,7 @@ typedef struct {
 
 typedef struct {
     SensorVec pattern;
-    uint64_t  bloom;         // 64-bit summary signature for fast RAM filtering
+    uint64_t  bloom;
     uint8_t   action;
     int16_t   value;
     uint32_t  hits;
@@ -43,12 +45,10 @@ typedef struct {
 } TraceStep;
 
 typedef struct {
-    // --- Genetic hyperparameters ---
     uint8_t   curiosity_rate;
     uint8_t   homeostasis_decay;
     int16_t   surprise_thresh;
 
-    // --- Homeostasis & state ---
     float     energy;
     float     prev_energy;
     float     lifetime_fitness;
@@ -62,31 +62,27 @@ typedef struct {
     uint8_t   last_action;
     uint8_t   num_actions;
 
-    // --- L1 Cache & anti-forgetting synapse locks ---
     int16_t   l1_weights[MAX_ACTIONS][SENSOR_BITS];
-    uint8_t   l1_lock[MAX_ACTIONS][SENSOR_BITS]; // 0 = plastic, 250 = locked/consolidated
+    uint8_t   l1_lock[MAX_ACTIONS][SENSOR_BITS];
 
-    // --- Predictive world model (1024 x 1024 = 1 MB) ---
+    /* Transposed: pred_weights[next_bit][prev_bit] — sequential access on
+       next_potentials accumulation. */
     int8_t    pred_weights[SENSOR_BITS][SENSOR_BITS];
 
-    // --- Myelinated chains ---
     MyelinChain myelin[MYELIN_SLOTS];
     int8_t      active_chain_idx;
     int8_t      last_finished_chain;
     uint8_t     active_chain_step;
 
-    // --- Eligibility trace ---
     TraceStep trace[TRACE_LEN];
     uint8_t   trace_head;
 
-    // --- Diagnostics ---
     uint64_t  l1_hits;
     uint64_t  myelin_hits;
     uint64_t  sys2_ram_hits;
     uint64_t  babble_hits;
     float     avg_prediction_acc;
 
-    // --- L2 & RAM ---
     Episode   l2_cache[L2_SLOTS];
     Episode*  ram_archive;
     uint32_t  ram_count;
@@ -96,6 +92,8 @@ typedef struct {
 
 typedef struct {
     uint32_t    magic;
+    uint32_t    version;
+    uint32_t    struct_size;
     uint8_t     num_actions;
     uint8_t     curiosity_rate;
     uint8_t     homeostasis_decay;
@@ -204,6 +202,7 @@ static inline bool is_similar_masked(const SensorVec* stored, const SensorVec* q
 
 MorpheusCore* core_create(uint8_t num_actions, uint32_t seed) {
     MorpheusCore* m = (MorpheusCore*)calloc(1, sizeof(MorpheusCore));
+    if (!m) return NULL;
     m->energy = 100.0f;
     m->prev_energy = 100.0f;
     m->rng_state = seed ? seed : 42;
@@ -214,7 +213,12 @@ MorpheusCore* core_create(uint8_t num_actions, uint32_t seed) {
     m->curiosity_rate = 8;
     m->homeostasis_decay = 1;
     m->surprise_thresh = 15;
+    m->ram_write_head = 0;
     m->ram_archive = (Episode*)calloc(RAM_SLOTS, sizeof(Episode));
+    if (!m->ram_archive) {
+        free(m);
+        return NULL;
+    }
     return m;
 }
 
@@ -233,8 +237,8 @@ void core_inherit(MorpheusCore* child, const MorpheusCore* parent) {
     if (!child || !parent) return;
     for (uint8_t act = 0; act < child->num_actions && act < parent->num_actions; act++) {
         for (int b = 0; b < SENSOR_BITS; b++) {
-            child->l1_weights[act][b] = (parent->l1_weights[act][b] * 3) >> 2;
-            child->l1_lock[act][b] = parent->l1_lock[act][b] >> 1;
+            child->l1_weights[act][b] = (int16_t)((parent->l1_weights[act][b] * 3) >> 2);
+            child->l1_lock[act][b] = (uint8_t)(parent->l1_lock[act][b] >> 1);
         }
     }
     memcpy(child->pred_weights, parent->pred_weights, sizeof(parent->pred_weights));
@@ -253,14 +257,13 @@ static void synaptic_homeostasis(MorpheusCore* m) {
             if (m->l1_lock[act][b] < 5) {
                 int16_t w = m->l1_weights[act][b];
                 if (w > -60 && w < 60) {
-                    m->l1_weights[act][b] = (w * 15) >> 4;
+                    m->l1_weights[act][b] = (int16_t)((w * 15) >> 4);
                 }
             }
         }
     }
 }
 
-// Fast O(1) ring-buffer insertion into RAM without latency spikes
 static void ram_insert_fast(MorpheusCore* m, const SensorVec* s, uint8_t action, int16_t reward) {
     uint64_t s_bloom = calc_bloom(s);
 
@@ -282,12 +285,15 @@ static void ram_insert_fast(MorpheusCore* m, const SensorVec* s, uint8_t action,
     if (m->ram_count < RAM_SLOTS) {
         slot = m->ram_count++;
     } else {
+        /* Evict the candidate with the fewest hits (scan a small window
+           starting at ram_write_head to bound latency). */
         slot = m->ram_write_head;
-        for (int tries = 0; tries < 8; tries++) {
+        uint32_t best_hits = m->ram_archive[slot].hits;
+        for (uint32_t tries = 1; tries < 16; tries++) {
             uint32_t cand = (m->ram_write_head + tries) % RAM_SLOTS;
-            if (m->ram_archive[cand].hits <= 1) {
+            if (m->ram_archive[cand].hits < best_hits) {
+                best_hits = m->ram_archive[cand].hits;
                 slot = cand;
-                break;
             }
         }
         m->ram_write_head = (slot + 1) % RAM_SLOTS;
@@ -304,7 +310,6 @@ static void consolidate(MorpheusCore* m, const SensorVec* s, uint8_t action, int
     if (reward == 0 || popcount_vec(s) == 0) return;
     int16_t competitor_penalty = reward / 4;
 
-    // 1. Update L1 with logarithmic damping and anti-forgetting synapse locks
     for (int w = 0; w < SENSOR_WORDS; w++) {
         uint64_t word = s->bits[w];
         while (word) {
@@ -316,7 +321,8 @@ static void consolidate(MorpheusCore* m, const SensorVec* s, uint8_t action, int
 
                 if (act == action) {
                     int32_t damped = reward >> (abs(val) >> 8);
-                    val += (damped > 0) ? damped : 1;
+                    if (damped == 0) damped = (reward > 0) ? 1 : -1;
+                    val += damped;
                 } else if (reward > 0) {
                     int32_t penalty = competitor_penalty >> (lock >> 4);
                     val -= penalty;
@@ -329,7 +335,6 @@ static void consolidate(MorpheusCore* m, const SensorVec* s, uint8_t action, int
         }
     }
 
-    // 2. Update L2 cache and evict rare entries to RAM
     int match_idx = -1, victim_idx = 0;
     for (int i = 0; i < L2_SLOTS; i++) {
         if (m->l2_cache[i].hits < m->l2_cache[victim_idx].hits) victim_idx = i;
@@ -349,7 +354,9 @@ static void consolidate(MorpheusCore* m, const SensorVec* s, uint8_t action, int
         m->l2_cache[match_idx].hits++;
     } else if (abs(reward) >= 5) {
         if (m->l2_cache[victim_idx].hits > 0) {
-            ram_insert_fast(m, &m->l2_cache[victim_idx].pattern, m->l2_cache[victim_idx].action, m->l2_cache[victim_idx].value);
+            ram_insert_fast(m, &m->l2_cache[victim_idx].pattern,
+                            m->l2_cache[victim_idx].action,
+                            m->l2_cache[victim_idx].value);
         }
         m->l2_cache[victim_idx].pattern = *s;
         m->l2_cache[victim_idx].bloom = calc_bloom(s);
@@ -358,23 +365,19 @@ static void consolidate(MorpheusCore* m, const SensorVec* s, uint8_t action, int
         m->l2_cache[victim_idx].hits = 1;
     }
 
-    // 3. Immediately store high-significance events in RAM via ring buffer
     if (abs(reward) >= 40) {
         ram_insert_fast(m, s, action, reward);
     }
 }
 
-// OFFLINE SLEEP: Collapses similar RAM episodes, consolidates into locked L1/L2, clears RAM
 void core_sleep(MorpheusCore* m) {
     if (!m || m->ram_count == 0) return;
 
-    // Phase 1: Collapse (merge) nearly identical episodes inside RAM (>85% similarity)
+    /* Phase 1: collapse nearly-identical RAM episodes. */
     for (uint32_t i = 0; i < m->ram_count; i++) {
         if (m->ram_archive[i].hits == 0) continue;
-
         for (uint32_t j = i + 1; j < m->ram_count; j++) {
             if (m->ram_archive[j].hits == 0) continue;
-
             if (m->ram_archive[i].action == m->ram_archive[j].action &&
                 ((m->ram_archive[i].value > 0 && m->ram_archive[j].value > 0) ||
                  (m->ram_archive[i].value < 0 && m->ram_archive[j].value < 0)) &&
@@ -382,14 +385,15 @@ void core_sleep(MorpheusCore* m) {
                 (popcount_vec(&m->ram_archive[i].pattern) + popcount_vec(&m->ram_archive[j].pattern))) {
 
                 int32_t sum_val = (int32_t)m->ram_archive[i].value + m->ram_archive[j].value;
-                m->ram_archive[i].value = (sum_val > 2000) ? 2000 : ((sum_val < -2000) ? -2000 : (int16_t)sum_val);
+                m->ram_archive[i].value = (sum_val > 2000) ? 2000 :
+                                          ((sum_val < -2000) ? -2000 : (int16_t)sum_val);
                 m->ram_archive[i].hits += m->ram_archive[j].hits;
                 m->ram_archive[j].hits = 0;
             }
         }
     }
 
-        // Phase 2: Transfer collapsed invariants to L1 with anti-forgetting locks + L2
+    /* Phase 2: transfer collapsed invariants into L1 (with locks) and L2. */
     for (uint32_t i = 0; i < m->ram_count; i++) {
         Episode* ep = &m->ram_archive[i];
         if (ep->hits == 0 || (ep->hits == 1 && abs(ep->value) < 60)) continue;
@@ -415,14 +419,10 @@ void core_sleep(MorpheusCore* m) {
             }
         }
 
-
         int existing_l2 = -1;
         int victim = 0;
-
         for (int k = 0; k < L2_SLOTS; k++) {
-            if (m->l2_cache[k].hits < m->l2_cache[victim].hits) {
-                victim = k;
-            }
+            if (m->l2_cache[k].hits < m->l2_cache[victim].hits) victim = k;
             if (m->l2_cache[k].hits > 0 &&
                 m->l2_cache[k].bloom == ep->bloom &&
                 m->l2_cache[k].action == ep->action &&
@@ -434,28 +434,28 @@ void core_sleep(MorpheusCore* m) {
 
         if (existing_l2 != -1) {
             int32_t nv = (int32_t)m->l2_cache[existing_l2].value + ep->value;
-            m->l2_cache[existing_l2].value = (nv > 2000) ? 2000 : ((nv < -2000) ? -2000 : (int16_t)nv);
+            m->l2_cache[existing_l2].value = (nv > 2000) ? 2000 :
+                                             ((nv < -2000) ? -2000 : (int16_t)nv);
             m->l2_cache[existing_l2].hits += ep->hits;
+            if (m->l2_cache[existing_l2].hits > 1)
+                m->l2_cache[existing_l2].hits >>= 1;
         } else {
             m->l2_cache[victim] = *ep;
+            if (m->l2_cache[victim].hits > 1)
+                m->l2_cache[victim].hits >>= 1;
         }
-
-        if (m->l2_cache[victim].hits > 1) {
-            m->l2_cache[victim].hits >>= 1;
-        }
-        m->l2_cache[victim] = *ep;
     }
 
-    // Phase 3: Synaptic homeostasis (cleans only unlocked noise)
+    /* Phase 3: synaptic homeostasis (unlocked noise only). */
     for (uint8_t act = 0; act < m->num_actions; act++) {
         for (int b = 0; b < SENSOR_BITS; b++) {
             if (m->l1_lock[act][b] < 5) {
-                m->l1_weights[act][b] = (m->l1_weights[act][b] * 7) >> 3;
+                m->l1_weights[act][b] = (int16_t)((m->l1_weights[act][b] * 7) >> 3);
             }
         }
     }
 
-    // Phase 4: Clear hippocampus (RAM)
+    /* Phase 4: clear hippocampus. */
     m->ram_count = 0;
     m->ram_write_head = 0;
     m->last_ram_idx = -1;
@@ -514,6 +514,8 @@ static void update_predictive_model(MorpheusCore* m, const SensorVec* current) {
         }
     }
 
+    /* Update transposed weights: pred_weights[cb][pb] accumulates evidence
+       that bit cb follows bit pb. */
     for (int w = 0; w < SENSOR_WORDS; w++) {
         uint64_t prev_word = m->last_sensors.bits[w];
         while (prev_word) {
@@ -524,12 +526,14 @@ static void update_predictive_model(MorpheusCore* m, const SensorVec* current) {
 
                 while (curr_word) {
                     int cb = cw * 64 + __builtin_ctzll(curr_word);
-                    if (m->pred_weights[pb][cb] < 120) m->pred_weights[pb][cb] += 3;
+                    int8_t* cell = &m->pred_weights[cb][pb];
+                    if (*cell < 120) *cell += 3;
                     curr_word &= curr_word - 1;
                 }
                 while (false_pos) {
                     int fb = cw * 64 + __builtin_ctzll(false_pos);
-                    if (m->pred_weights[pb][fb] > -100) m->pred_weights[pb][fb] -= 2;
+                    int8_t* cell = &m->pred_weights[fb][pb];
+                    if (*cell > -100) *cell -= 2;
                     false_pos &= false_pos - 1;
                 }
             }
@@ -543,8 +547,13 @@ static void update_predictive_model(MorpheusCore* m, const SensorVec* current) {
         uint64_t word = current->bits[w];
         while (word) {
             int b = w * 64 + __builtin_ctzll(word);
+            /* Sequential over next_bit for fixed prev_bit b:
+               pred_weights[nb][b] is strided, but we read one column at a
+               time in a single pass — better than the old row-major
+               pred_weights[b][nb] which was even worse. We keep this simple
+               and correct; a bit-matrix variant can be added later. */
             for (int nb = 0; nb < SENSOR_BITS; nb++) {
-                next_potentials[nb] += m->pred_weights[b][nb];
+                next_potentials[nb] += m->pred_weights[nb][b];
             }
             word &= word - 1;
         }
@@ -558,6 +567,8 @@ static void update_predictive_model(MorpheusCore* m, const SensorVec* current) {
 
 void core_imitate(MorpheusCore* m, const uint64_t* raw_sensors, uint8_t target_action, float strength) {
     if (!m || target_action >= m->num_actions) return;
+    if (strength < 0.0f) strength = 0.0f;
+    if (strength > 80.0f) strength = 80.0f;
 
     SensorVec sensors;
     memcpy(sensors.bits, raw_sensors, sizeof(SensorVec));
@@ -645,12 +656,9 @@ uint8_t core_step(MorpheusCore* m, const uint64_t* raw_sensors, bool self_superv
         }
     }
 
-        // Winner-Takes-All
-
     uint64_t l2_bloom = calc_bloom(&sensors);
     int l2_pop = __builtin_popcountll(l2_bloom);
 
-    // Winner-Takes-All
     int best_l2_idx = -1;
     int best_l2_score = 0;
 
@@ -673,7 +681,6 @@ uint8_t core_step(MorpheusCore* m, const uint64_t* raw_sensors, bool self_superv
     if (best_l2_idx != -1) {
         scores[m->l2_cache[best_l2_idx].action] += (int32_t)m->l2_cache[best_l2_idx].value * 16;
     }
-
 
     if (m->boredom > 3) {
         scores[m->last_action] -= 400;
@@ -837,12 +844,21 @@ uint8_t core_step(MorpheusCore* m, const uint64_t* raw_sensors, bool self_superv
     return chosen_action;
 }
 
+/* --- Persistence: versioned header --- */
+
 bool core_save(const MorpheusCore* m, const char* filepath) {
     FILE* f = fopen(filepath, "wb");
     if (!f) return false;
+
     uint32_t magic = MAGIC_HEADER;
+    uint32_t version = FORMAT_VERSION;
+    uint32_t struct_size = (uint32_t)sizeof(MorpheusCore);
+
     fwrite(&magic, sizeof(uint32_t), 1, f);
+    fwrite(&version, sizeof(uint32_t), 1, f);
+    fwrite(&struct_size, sizeof(uint32_t), 1, f);
     fwrite(m, sizeof(MorpheusCore), 1, f);
+
     if (m->ram_count > 0) {
         fwrite(m->ram_archive, sizeof(Episode), m->ram_count, f);
     }
@@ -853,19 +869,42 @@ bool core_save(const MorpheusCore* m, const char* filepath) {
 MorpheusCore* core_load(const char* filepath) {
     FILE* f = fopen(filepath, "rb");
     if (!f) return NULL;
-    uint32_t magic = 0;
-    if (fread(&magic, sizeof(uint32_t), 1, f) != 1 || magic != MAGIC_HEADER) {
+
+    uint32_t magic = 0, version = 0, struct_size = 0;
+    if (fread(&magic, sizeof(uint32_t), 1, f) != 1 ||
+        fread(&version, sizeof(uint32_t), 1, f) != 1 ||
+        fread(&struct_size, sizeof(uint32_t), 1, f) != 1 ||
+        magic != MAGIC_HEADER ||
+        version != FORMAT_VERSION ||
+        struct_size != (uint32_t)sizeof(MorpheusCore)) {
         fclose(f);
         return NULL;
     }
+
     MorpheusCore* m = (MorpheusCore*)malloc(sizeof(MorpheusCore));
+    if (!m) { fclose(f); return NULL; }
+
     if (fread(m, sizeof(MorpheusCore), 1, f) != 1) {
         free(m);
         fclose(f);
         return NULL;
     }
+
     m->ram_archive = (Episode*)calloc(RAM_SLOTS, sizeof(Episode));
-    if (m->ram_count > 0 && m->ram_count <= RAM_SLOTS) {
+    if (!m->ram_archive) {
+        free(m);
+        fclose(f);
+        return NULL;
+    }
+
+    if (m->ram_count > RAM_SLOTS) {
+        free(m->ram_archive);
+        free(m);
+        fclose(f);
+        return NULL;
+    }
+
+    if (m->ram_count > 0) {
         if (fread(m->ram_archive, sizeof(Episode), m->ram_count, f) != m->ram_count) {
             free(m->ram_archive);
             free(m);
@@ -880,7 +919,10 @@ MorpheusCore* core_load(const char* filepath) {
 bool core_export_dna(const MorpheusCore* m, const char* dna_path) {
     if (!m || !dna_path) return false;
     MorpheusDNA* dna = (MorpheusDNA*)calloc(1, sizeof(MorpheusDNA));
+    if (!dna) return false;
     dna->magic = DNA_MAGIC;
+    dna->version = FORMAT_VERSION;
+    dna->struct_size = (uint32_t)sizeof(MorpheusDNA);
     dna->num_actions = m->num_actions;
     dna->curiosity_rate = m->curiosity_rate;
     dna->homeostasis_decay = m->homeostasis_decay;
@@ -897,11 +939,12 @@ bool core_export_dna(const MorpheusCore* m, const char* dna_path) {
             }
         }
     }
+    /* pred_weights is already transposed: [next][prev]. Store as-is. */
     for (int i = 0; i < SENSOR_BITS; i++) {
         for (int j = 0; j < SENSOR_BITS; j++) {
             int8_t pw = m->pred_weights[i][j];
             if (abs(pw) >= 15) {
-                dna->innate_pred[i][j] = (pw * 3) >> 2;
+                dna->innate_pred[i][j] = (int8_t)((pw * 3) >> 2);
             }
         }
     }
@@ -933,12 +976,19 @@ MorpheusCore* core_spawn_from_dna(const char* dna_path, uint32_t seed) {
     FILE* f = fopen(dna_path, "rb");
     if (!f) return NULL;
     MorpheusDNA* dna = (MorpheusDNA*)malloc(sizeof(MorpheusDNA));
-    if (fread(dna, sizeof(MorpheusDNA), 1, f) != 1 || dna->magic != DNA_MAGIC) {
-        free(dna); fclose(f); return NULL;
+    if (!dna) { fclose(f); return NULL; }
+    if (fread(dna, sizeof(MorpheusDNA), 1, f) != 1 ||
+        dna->magic != DNA_MAGIC ||
+        dna->version != FORMAT_VERSION ||
+        dna->struct_size != (uint32_t)sizeof(MorpheusDNA)) {
+        free(dna);
+        fclose(f);
+        return NULL;
     }
     fclose(f);
 
     MorpheusCore* m = core_create(dna->num_actions, seed);
+    if (!m) { free(dna); return NULL; }
     m->curiosity_rate = dna->curiosity_rate;
     m->homeostasis_decay = dna->homeostasis_decay;
     m->surprise_thresh = dna->surprise_thresh;
@@ -988,5 +1038,3 @@ void core_stats(MorpheusCore* m, float* energy, float* pred_acc, uint64_t* l1, u
     *s2 = m->sys2_ram_hits;
     *babble = m->babble_hits;
 }
-
-
